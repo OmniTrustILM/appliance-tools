@@ -989,6 +989,7 @@ ilmConfig() {
     webhookNotificationProvider=$(tf2x $(grep < $settings '^ *webhookNotificationProvider: ' | sed "s/^ *webhookNotificationProvider: *//"))
     externalAuthorityProvider=$(tf2x $(grep < $settings '^ *externalAuthorityProvider: ' | sed "s/^ *externalAuthorityProvider: *//"))
     otpkiConnector=$(tf2x $(grep < $settings '^ *otpkiConnector: ' | sed "s/^ *otpkiConnector: *//"))
+    pkcs11CryptographyProvider=$(tf2x $(grep < $settings '^ *pkcs11CryptographyProvider: ' | sed "s/^ *pkcs11CryptographyProvider: *//"))
     timestampFormattingConnector=$(tf2x $(grep < $settings '^ *timestampFormattingConnector: ' | sed "s/^ *timestampFormattingConnector: *//"))
 
     # Which components are pulled from the private repository. Read out of the
@@ -1000,13 +1001,13 @@ ilmConfig() {
     logger "$p: components of the private repository: $privateComponents"
 
     # dialog --form require parameters height width formheight
-    #  * at this moment we need 19 parameters from user
+    #  * at this moment we need 20 parameters from user
     #  * height = 0 means the smallest possible window size
     #  * formheight is how many of them are visible at once, the form scrolls
     #    when there are more, so keep it within the terminal - the two lines
     #    of the prompt grow the window as well, hence -6
     #
-    formHeight=19
+    formHeight=20
     [ $formHeight -gt $[$eRows-6] ] && formHeight=$[$eRows-6]
 
     dialog --backtitle "$backTitleCentered" --title " ILM configuration " \
@@ -1024,12 +1025,13 @@ ilmConfig() {
        "Keystore Entity Provider$(privateMark keystoreEntityProvider):"              11 1 "$keystoreEntityProvider"        11 35 2            1 \
        "Network Discovery Provider$(privateMark networkDiscoveryProvider):"          12 1 "$networkDiscoveryProvider"      12 35 2            1 \
        "OTPKI Connector$(privateMark otpkiConnector):"                               13 1 "$otpkiConnector"                13 35 2            1 \
-       "py MS ADCS Connector$(privateMark pymsAdcsConnector):"                       14 1 "$pymsAdcsConnector"             14 35 2            1 \
-       "Software Cryptography Provider$(privateMark softwareCryptographyProvider):"  15 1 "$softwareCryptographyProvider"  15 35 2            1 \
-       "Timestamp Formatting Connector$(privateMark timestampFormattingConnector):"  16 1 "$timestampFormattingConnector"  16 35 2            1 \
-       "Utils Service$(privateMark utilsService):"                                   17 1 "$utilsService"                  17 35 2            1 \
-       "webhook Notification Provider$(privateMark webhookNotificationProvider):"    18 1 "$webhookNotificationProvider"   18 35 2            1 \
-       "X509 Compliance Provider$(privateMark x509ComplianceProvider):"              19 1 "$x509ComplianceProvider"        19 35 2            1 \
+       "PKCS#11 Cryptography Provider$(privateMark pkcs11CryptographyProvider):"     14 1 "$pkcs11CryptographyProvider"    14 35 2            1 \
+       "py MS ADCS Connector$(privateMark pymsAdcsConnector):"                       15 1 "$pymsAdcsConnector"             15 35 2            1 \
+       "Software Cryptography Provider$(privateMark softwareCryptographyProvider):"  16 1 "$softwareCryptographyProvider"  16 35 2            1 \
+       "Timestamp Formatting Connector$(privateMark timestampFormattingConnector):"  17 1 "$timestampFormattingConnector"  17 35 2            1 \
+       "Utils Service$(privateMark utilsService):"                                   18 1 "$utilsService"                  18 35 2            1 \
+       "webhook Notification Provider$(privateMark webhookNotificationProvider):"    19 1 "$webhookNotificationProvider"   19 35 2            1 \
+       "X509 Compliance Provider$(privateMark x509ComplianceProvider):"              20 1 "$x509ComplianceProvider"        20 35 2            1 \
        2>$tmpF
     # get dialog's exit status
     return_value=$?
@@ -1058,6 +1060,7 @@ ilmConfig() {
     read -r _keystoreEntityProvider
     read -r _networkDiscoveryProvider
     read -r _otpkiConnector
+    read -r _pkcs11CryptographyProvider
     read -r _pymsAdcsConnector
     read -r _softwareCryptographyProvider
     read -r _timestampFormattingConnector
@@ -1079,6 +1082,7 @@ ilmConfig() {
     logger "$p: keystoreEntityProvider       '$keystoreEntityProvider'       => '$_keystoreEntityProvider'"
     logger "$p: networkDiscoveryProvider     '$networkDiscoveryProvider'     => '$_networkDiscoveryProvider'"
     logger "$p: otpkiConnector               '$otpkiConnector'               => '$_otpkiConnector'"
+    logger "$p: pkcs11CryptographyProvider   '$pkcs11CryptographyProvider'   => '$_pkcs11CryptographyProvider'"
     logger "$p: pymsAdcsConnector            '$pymsAdcsConnector'            => '$_pymsAdcsConnector'"
     logger "$p: softwareCryptographyProvider '$softwareCryptographyProvider' => '$_softwareCryptographyProvider'"
     logger "$p: timestampFormattingConnector '$timestampFormattingConnector' => '$_timestampFormattingConnector'"
@@ -1100,6 +1104,7 @@ ilmConfig() {
     _keystoreEntityProvider=$(x2tf       "$_keystoreEntityProvider")
     _networkDiscoveryProvider=$(x2tf     "$_networkDiscoveryProvider")
     _otpkiConnector=$(x2tf               "$_otpkiConnector")
+    _pkcs11CryptographyProvider=$(x2tf   "$_pkcs11CryptographyProvider")
     _pymsAdcsConnector=$(x2tf            "$_pymsAdcsConnector")
     _softwareCryptographyProvider=$(x2tf "$_softwareCryptographyProvider")
     _timestampFormattingConnector=$(x2tf "$_timestampFormattingConnector")
@@ -1141,6 +1146,7 @@ ilm:
   keystoreEntityProvider: $_keystoreEntityProvider
   networkDiscoveryProvider: $_networkDiscoveryProvider
   otpkiConnector: $_otpkiConnector
+  pkcs11CryptographyProvider: $_pkcs11CryptographyProvider
   pymsAdcsConnector: $_pymsAdcsConnector
   softwareCryptographyProvider: $_softwareCryptographyProvider
   timestampFormattingConnector: $_timestampFormattingConnector

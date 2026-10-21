@@ -1,3 +1,21 @@
+ilm-appliance-tools (2.20.0~rc1) stable; urgency=medium
+  * Raised ILM version to 2.20.0
+  * Added the PKCS#11 Cryptography Provider, installed as a release of its
+    own, shipped switched off as it needs the private image repository. Its
+    chart brings a SoftHSM sidecar for testing; vendor HSMs are configured
+    through /home/ilm/pkcs11-values.custom.yaml, and the connector is
+    registered in the platform by hand, as a Cryptography Provider v2
+  * Dropped the certheaderencode traefik plugin: core 2.20.0 reads the
+    client certificate header the way traefik writes it, chain included.
+    The middleware and the HelmChartConfig a 2.19.0 appliance applied are
+    removed after the helm upgrade, which rolls the traefik daemonset once
+  * Raised the CBOM repository to 1.2.0, the version core 2.20.0 requires
+  * Raised the helm timeout of the ilm release to 45 minutes - core migrates
+    the discovery_certificate table at startup, which takes half an hour on
+    a large installation
+
+ -- Jan Tomášek <jan.tomasek@omitrust.com>  Tue, 21 Oct 2026 10:30:00 +0200
+
 ilm-appliance-tools (2.19.0-1) stable; urgency=medium
   * Cast helm_major to int in the conditions of the helm role: set_fact
     stores it as a string on ansible-core < 2.19, so "helm_major >= 4"
