@@ -71,6 +71,33 @@ debsums: changed file /etc/ilm-ansible/roles/ilm/tasks/main.yml (from ilm-applia
 
 The directory `/etc/ilm-ansible/vars` is excluded because it is modified by user of the appliance.
 
+## Collecting information for support
+
+```sh
+sudo ilm-collect-support-info.sh              # /root/ilm-support-info-<host>-<timestamp>.tar.gz
+sudo ilm-collect-support-info.sh -o /home/ilm # somewhere the ilm user can fetch it from
+```
+
+One archive with what support asks for first: versions, the configuration in
+`/etc/ilm-ansible/vars` and what the playbook generated from it, the state of
+RKE2, helm releases and pods, the database, disk, network and time, and the
+logs - ansible, journal, kubelet, PostgreSQL and the pods, `--no-pod-logs`
+leaves the current pod logs out. It only reads; the archive is the one thing
+it writes.
+
+Passwords, secrets, tokens and keys are masked on the way into the archive,
+and every value masked in a configuration file is then scrubbed from
+everything else, logs included. `keycloak.yml`, `cbom.yml`,
+`docker-secret.yaml` and `ingress-tls.yaml` are only noted as present, private
+key files are never read. Everything else - host names, addresses, logs - is
+in there as it is.
+
+`usr/bin/ilm-collect-support-info.sh` uses nothing else from this package on
+purpose: the file alone can be copied to an appliance running an older
+`ilm-appliance-tools` - anything from 2.17.0 on - and run there with `bash`.
+It also understands the `czertainly` layout of 2.16.0 and older, and says in
+`00-summary.txt` which layout, or which mix of the two, it found.
+
 
 ## Building package
 

@@ -1,3 +1,19 @@
+ilm-appliance-tools (2.20.0~rc2) stable; urgency=medium
+  * Added ilm-collect-support-info.sh, which packs versions, configuration,
+    the state of RKE2, helm releases, pods, database and system together
+    with the logs into one archive for support. Passwords, secrets, tokens
+    and keys are masked, private key files are not read. It needs nothing
+    else from this package, the file alone can be copied to and run on any
+    appliance from 2.17.0 on
+  * ilm-tui points to it when an installation fails, instead of asking for
+    /var/log/ansible.log
+  * ilm-tui no longer writes the database and the registry password, nor
+    the password of a proxy URL, into the system log when a setting is
+    changed - it logs whether the password is set and whether it changed.
+    What older versions logged stays in the journal until it is rotated
+
+ -- Jan Tomášek <jan.tomasek@omitrust.com>  Mon, 23 Nov 2026 16:00:00 +0100
+
 ilm-appliance-tools (2.20.0~rc1) stable; urgency=medium
   * Raised ILM version to 2.20.0
   * Added the PKCS#11 Cryptography Provider, installed as a release of its

@@ -120,6 +120,22 @@ max_menu_rows() {
     fi
 }
 
+# What is logged in place of a secret: whether it is set and whether it
+# was changed, never the value - a log is no place for a password, and it
+# would travel on to support with ilm-collect-support-info.sh.
+secret_change() {
+    local was='empty' is='empty' verdict='unchanged'
+    [ "x$1" != "x" ] && was='set'
+    [ "x$2" != "x" ] && is='set'
+    [ "x$1" != "x$2" ] && verdict='changed'
+    echo "$was => $is ($verdict)"
+}
+
+# A proxy URL may carry user:password@, the password is all that is hidden.
+mask_url() {
+    echo "$1" | sed -E 's#(://[^/@:]*):[^/@]*@#\1:***@#'
+}
+
 allParametersRequired() {
     dialog --backtitle "$backTitleCentered" --title 'Error[!]' --msgbox "All parameters are required." 10 50
 }
@@ -574,10 +590,10 @@ proxyHTTP() {
 
     lines=`cat $tmpF | sed "s/^ //gm" | sed "s/ $//gm" | grep -v '^$' | wc -l`
 
-    logger "$p: httpProxy  '$httpProxy' => '$_httpProxy'"
-    logger "$p: httpsProxy '$httpsProxy' => '$_httpsProxy'"
-    logger "$p: ftpProxy   '$ftpProxy' => '$_ftpProxy'"
-    logger "$p: ftpsProxy  '$ftpsProxy' => '$_ftpsProxy'"
+    logger "$p: httpProxy  '`mask_url "$httpProxy"`' => '`mask_url "$_httpProxy"`'"
+    logger "$p: httpsProxy '`mask_url "$httpsProxy"`' => '`mask_url "$_httpsProxy"`'"
+    logger "$p: ftpProxy   '`mask_url "$ftpProxy"`' => '`mask_url "$_ftpProxy"`'"
+    logger "$p: ftpsProxy  '`mask_url "$ftpsProxy"`' => '`mask_url "$_ftpsProxy"`'"
     logger "$p: noProxy    '$noProxy' => '$_noProxy'"
 
     newSettings=`mktemp /tmp/ilm-manager.proxy.XXXXXX`
@@ -735,7 +751,7 @@ database() {
     lines=`cat $tmpF | sed "s/^ //gm" | sed "s/ $//gm" | grep -v '^$' | wc -l`
 
     logger "$p: username   '$username'   => '$_username'"
-    logger "$p: password   '$password'   => '$_password'"
+    logger "$p: password   `secret_change "$password" "$_password"`"
     logger "$p: database   '$database'   => '$_database'"
     logger "$p: repository '$repository' => '$_repository'"
     logger "$p: version    '$version'    => '$_version'"
@@ -1487,7 +1503,7 @@ docker() {
         lines=`cat $tmpF | sed "s/^ //gm" | sed "s/ $//gm" | grep -v '^$' | wc -l`
 
         logger "$p: username  '$username' => '$_username'"
-        logger "$p: password  '$password' => '$_password'"
+        logger "$p: password  `secret_change "$password" "$_password"`"
         logger "$p: server    '$server' => '$_server'"
         logger "$p: email     '$email' => '$_email'"
 
@@ -1544,7 +1560,11 @@ execAnsible() {
         echo "Ansible failed with error code: $result".
         echo ""
         echo "Error is very likely described in output above. If you need
-    to contact support please provide content of file /var/log/ansible.log"
+    to contact support, enter system shell from Advanced options, run
+
+        sudo ilm-collect-support-info.sh -o /home/ilm
+
+    and provide the file it creates."
         echo ""
     fi
 
