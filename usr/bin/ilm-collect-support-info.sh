@@ -144,11 +144,28 @@ redact() { sed -E -f "$WORK/redact.sed"; }
 cat > "$WORK/remember.sed" <<'EOF'
 s/^[[:space:]]*-?[[:space:]]*["']?[A-Za-z0-9_.-]*(password|passwd|secret_?key|access_?key|client_?secret|token)["']?[[:space:]]*[:=][[:space:]]*(.*)$/\2/Ip
 EOF
+# The value as a YAML parser sees it: a quoted one without its quotes and
+# escapes (ilm-tui writes '...' with a doubled ', the generated helm values
+# hold "..." with \" and \\), a bare one without its trailing comment.
+cat > "$WORK/unquote.sed" <<'EOF'
+s/^!unsafe[[:space:]]+//
+/^'/{
+s/^'(([^']|'')*)'.*$/\1/
+s/''/'/g
+b
+}
+/^"/{
+s/^"(([^"\\]|\\.)*)".*$/\1/
+s/\\(["\\])/\1/g
+b
+}
+s/[[:space:]]+#.*$//
+s/[[:space:]]*,?[[:space:]]*$//
+EOF
 remember_secrets() {
     [ -r "$1" ] || return 0
     {
-        sed -nE -f "$WORK/remember.sed" "$1" \
-            | sed -E "s/[[:space:]]+#.*\$//; s/[[:space:]]*,?[[:space:]]*\$//; s/^[\"'](.*)[\"']\$/\\1/"
+        sed -nE -f "$WORK/remember.sed" "$1" | sed -E -f "$WORK/unquote.sed"
         grep -oE "://[^/@:[:space:]\"']+:[^/@[:space:]\"']+@" "$1" \
             | sed -E 's#^://[^:]+:(.*)@$#\1#'
     } 2>/dev/null \
@@ -228,7 +245,7 @@ copy_redacted() {
 yaml_get() {
     [ -r "$1" ] || return 1
     grep -E "^[[:space:]]*$2:" "$1" 2>/dev/null | tail -1 \
-        | sed -E "s/^[[:space:]]*$2:[[:space:]]*//; s/[\"']//g; s/[[:space:]]*(#.*)?$//"
+        | sed -E "s/^[[:space:]]*$2:[[:space:]]*//; s/^!unsafe[[:space:]]+//; s/[\"']//g; s/[[:space:]]*(#.*)?$//"
 }
 
 # pkg_version <package> - empty unless the package is really installed;

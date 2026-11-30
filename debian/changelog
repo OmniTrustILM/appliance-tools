@@ -11,6 +11,22 @@ ilm-appliance-tools (2.20.0~rc2) stable; urgency=medium
     the password of a proxy URL, into the system log when a setting is
     changed - it logs whether the password is set and whether it changed.
     What older versions logged stays in the journal until it is rotated
+  * Passwords with special characters no longer break the installation.
+    ilm-tui wrote what was typed into the Database, Docker and Mail screens
+    unquoted, so that "abc #1" became abc, 0x1F a number, a leading ! @ % *
+    made the settings file unreadable and {{ was run as a template. The
+    values are now written as quoted YAML strings, and the screens show an
+    old unquoted value the way the installation reads it
+  * ansible-role-ilm: the database, mail and proxy settings are written into
+    the helm values as JSON strings - a " or \ in a password used to produce
+    values helm could not read - and the registry credentials are quoted for
+    the shell that creates the pull secret
+  * A database password can only consist of letters, digits and
+    !#%&()*+,-./:<=>?@^_|~, user and database name of letters, digits and
+    underscores. Every component builds its own connection string out of the
+    password without escaping it, so a quote, a backslash, a semicolon, a
+    space or a $ leaves one or another unable to log in. The Database screen
+    and the playbook say so, instead of the installation timing out
 
  -- Jan Tomášek <jan.tomasek@omitrust.com>  Mon, 23 Nov 2026 16:00:00 +0100
 

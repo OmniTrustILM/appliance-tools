@@ -71,6 +71,33 @@ debsums: changed file /etc/ilm-ansible/roles/ilm/tasks/main.yml (from ilm-applia
 
 The directory `/etc/ilm-ansible/vars` is excluded because it is modified by user of the appliance.
 
+## Passwords in `/etc/ilm-ansible/vars`
+
+`ilm-tui` writes what is typed into its Database, Docker and Mail screens as a
+single quoted YAML string, `'it''s #1'`, with `!unsafe` in front of a value
+that holds `{{`, `{%` or `{#`. Do the same when editing the files by hand: an
+unquoted `abc #1` is `abc` to YAML, `0x1F` a number, `yes` a boolean, and
+Ansible runs `{{` as a template.
+
+The registry and the mail password can be anything. The database password
+can only consist of letters, digits and ``!#%&()*+,-./:<=>?@^_|~``, because
+every component is handed it and builds its own connection string without
+escaping:
+
+- PgBouncer gets a `userlist.txt` in which the charts escape `"` and `\` the
+  way Go does, not the way PgBouncer reads it,
+- the auth service gets `...;Password=<password>;...`, which ends at a `;`,
+- the connectors written in Go build `user=... password=<password> host=...`,
+  which ends at a space - and takes the host name with it,
+- Spring and Quarkus expand `${...}` in what they are given,
+- Ansible before 2.19 takes a value starting with `[` or `{` for a list or a
+  dictionary and hands `[1, 2]` to PostgreSQL where the charts get `[1,2]`.
+
+The accepted characters were installed and found working with all components
+of 2.20.0. The Database screen and the playbook refuse anything else, and
+limit user and database name to letters, digits and underscores for the same
+reason.
+
 ## Collecting information for support
 
 ```sh
