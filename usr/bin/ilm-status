@@ -22,10 +22,10 @@ do
         done_cnt=$(($running_cnt + $completed_cnt))
         if [ $total_cnt -gt 0 ] && [ $total_cnt -eq $done_cnt ]
         then
-            echo "$ns	$running_cnt PODs OK"
+            printf '%-12s  %2d PODs OK\n' "$ns" "$running_cnt"
             OK=$(( $OK+1 ))
         else
-            echo "$ns	only $done_cnt of $total_cnt PODs are fine"
+            printf '%-12s  only %d of %d PODs are fine\n' "$ns" "$done_cnt" "$total_cnt"
             cat $tmpf | sed "s/^/  /"
         fi
         if [ $detailed -ne 0 ] && [ "$ns" == 'ilm' ]

@@ -9,3 +9,10 @@
 rm_conffile /etc/ilm-ansible/roles/rke2/vars/main.yml
 rm_conffile /etc/ilm-ansible/roles/rke2/tasks/ingress-nginx.yml
 rm_conffile /etc/ilm-ansible/roles/rke2/files/ingres-host-ports.patch.json
+# The certheaderencode traefik plugin of 2.19.0, gone since 2.20.0 - core
+# reads the certificate header the way traefik writes it. What was applied to
+# a running cluster from these is removed by roles/ilm/tasks/traefik-cleanup.yml.
+rm_conffile /etc/ilm-ansible/roles/ilm/files/certheaderencode/certheaderencode.go
+rm_conffile /etc/ilm-ansible/roles/ilm/files/certheaderencode/go.mod
+rm_conffile /etc/ilm-ansible/roles/ilm/files/certheaderencode/traefik.yml
+rm_conffile /etc/ilm-ansible/roles/ilm/templates/traefik-plugin.yaml.j2

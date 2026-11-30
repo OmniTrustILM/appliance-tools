@@ -1,6 +1,6 @@
 ---
 ilm:
-  version: 2.19.0
+  version: 2.20.0
   commonCredentialProvider: true
   ejbcaNgConnector: true
   pymsAdcsConnector: true
@@ -22,6 +22,10 @@ ilm:
   externalAuthorityProvider: false
   otpkiConnector: false
   timestampFormattingConnector: false
+  # Private as well, and installed as a release of its own, not part of the
+  # ilm chart - see the README of the ilm role. Registered with the platform
+  # by hand after the install, as a Cryptography Provider v2.
+  pkcs11CryptographyProvider: false
   # Installed as a release of its own, not part of the ilm chart, and keeps
   # its data outside the database - see the README of the ilm role.
   cbomRepository: false
