@@ -1,4 +1,4 @@
-ilm-appliance-tools (2.20.0~rc2) stable; urgency=medium
+ilm-appliance-tools (2.20.0) stable; urgency=medium
   * Added ilm-collect-support-info.sh, which packs versions, configuration,
     the state of RKE2, helm releases, pods, database and system together
     with the logs into one archive for support. Passwords, secrets, tokens
@@ -28,7 +28,7 @@ ilm-appliance-tools (2.20.0~rc2) stable; urgency=medium
     space or a $ leaves one or another unable to log in. The Database screen
     and the playbook say so, instead of the installation timing out
 
- -- Jan Tomášek <jan.tomasek@omitrust.com>  Mon, 23 Nov 2026 16:00:00 +0100
+ -- Jan Tomášek <jan.tomasek@omitrust.com>  Mon, 30 Nov 2026 16:00:00 +0100
 
 ilm-appliance-tools (2.20.0~rc1) stable; urgency=medium
   * Raised ILM version to 2.20.0
