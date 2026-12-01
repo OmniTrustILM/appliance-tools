@@ -1,3 +1,61 @@
+ilm-appliance-tools (2.20.0) stable; urgency=medium
+  * Added ilm-collect-support-info.sh, which packs versions, configuration,
+    the state of RKE2, helm releases, pods, database and system together
+    with the logs into one archive for support. Passwords, secrets, tokens
+    and keys are masked, private key files are not read. It needs nothing
+    else from this package, the file alone can be copied to and run on any
+    appliance from 2.17.0 on
+  * ilm-tui points to it when an installation fails, instead of asking for
+    /var/log/ansible.log
+  * ilm-tui no longer writes the database and the registry password, nor
+    the password of a proxy URL, into the system log when a setting is
+    changed - it logs whether the password is set and whether it changed.
+    What older versions logged stays in the journal until it is rotated
+  * Passwords with special characters no longer break the installation.
+    ilm-tui wrote what was typed into the Database, Docker and Mail screens
+    unquoted, so that "abc #1" became abc, 0x1F a number, a leading ! @ % *
+    made the settings file unreadable and {{ was run as a template. The
+    values are now written as quoted YAML strings, and the screens show an
+    old unquoted value the way the installation reads it
+  * ansible-role-ilm: the database, mail and proxy settings are written into
+    the helm values as JSON strings - a " or \ in a password used to produce
+    values helm could not read - and the registry credentials are quoted for
+    the shell that creates the pull secret
+  * A database password can only consist of letters, digits and
+    !#%&()*+,-./:<=>?@^_|~, user and database name of letters, digits and
+    underscores. Every component builds its own connection string out of the
+    password without escaping it, so a quote, a backslash, a semicolon, a
+    space or a $ leaves one or another unable to log in. The Database screen
+    and the playbook say so, instead of the installation timing out
+
+ -- Jan Tomášek <jan.tomasek@omitrust.com>  Mon, 30 Nov 2026 16:00:00 +0100
+
+ilm-appliance-tools (2.20.0~rc1) stable; urgency=medium
+  * Raised ILM version to 2.20.0
+  * Added the PKCS#11 Cryptography Provider, installed as a release of its
+    own, shipped switched off as it needs the private image repository. Its
+    chart brings a SoftHSM sidecar for testing; vendor HSMs are configured
+    through /home/ilm/pkcs11-values.custom.yaml, and the connector is
+    registered in the platform by hand, as a Cryptography Provider v2
+  * Dropped the certheaderencode traefik plugin: core 2.20.0 reads the
+    client certificate header the way traefik writes it, chain included.
+    The middleware and the HelmChartConfig a 2.19.0 appliance applied are
+    removed after the helm upgrade, which rolls the traefik daemonset once
+  * Raised the CBOM repository to 1.2.0, the version core 2.20.0 requires
+  * Raised the helm timeout of the ilm release to 45 minutes - core migrates
+    the discovery_certificate table at startup, which takes half an hour on
+    a large installation
+
+ -- Jan Tomášek <jan.tomasek@omitrust.com>  Tue, 21 Oct 2026 10:30:00 +0200
+
+ilm-appliance-tools (2.19.0-1) stable; urgency=medium
+  * Cast helm_major to int in the conditions of the helm role: set_fact
+    stores it as a string on ansible-core < 2.19, so "helm_major >= 4"
+    failed on Debian bookworm (ansible-core 2.14) when upgrading an
+    appliance 2.16.0 in place
+
+ -- Jan Tomášek <jan.tomasek@omitrust.com>  Mon, 14 Sep 2026 18:50:00 +0200
+
 ilm-appliance-tools (2.19.0) stable; urgency=medium
   * Updated RKE2 role to support custom RKE versions & defaulted to v1.36.2+rke2r1
   * Added support for Traefik ingress class and local plugin for client certificate handling

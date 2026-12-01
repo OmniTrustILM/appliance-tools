@@ -71,6 +71,60 @@ debsums: changed file /etc/ilm-ansible/roles/ilm/tasks/main.yml (from ilm-applia
 
 The directory `/etc/ilm-ansible/vars` is excluded because it is modified by user of the appliance.
 
+## Passwords in `/etc/ilm-ansible/vars`
+
+`ilm-tui` writes what is typed into its Database, Docker and Mail screens as a
+single quoted YAML string, `'it''s #1'`, with `!unsafe` in front of a value
+that holds `{{`, `{%` or `{#`. Do the same when editing the files by hand: an
+unquoted `abc #1` is `abc` to YAML, `0x1F` a number, `yes` a boolean, and
+Ansible runs `{{` as a template.
+
+The registry and the mail password can be anything. The database password
+can only consist of letters, digits and ``!#%&()*+,-./:<=>?@^_|~``, because
+every component is handed it and builds its own connection string without
+escaping:
+
+- PgBouncer gets a `userlist.txt` in which the charts escape `"` and `\` the
+  way Go does, not the way PgBouncer reads it,
+- the auth service gets `...;Password=<password>;...`, which ends at a `;`,
+- the connectors written in Go build `user=... password=<password> host=...`,
+  which ends at a space - and takes the host name with it,
+- Spring and Quarkus expand `${...}` in what they are given,
+- Ansible before 2.19 takes a value starting with `[` or `{` for a list or a
+  dictionary and hands `[1, 2]` to PostgreSQL where the charts get `[1,2]`.
+
+The accepted characters were installed and found working with all components
+of 2.20.0. The Database screen and the playbook refuse anything else, and
+limit user and database name to letters, digits and underscores for the same
+reason.
+
+## Collecting information for support
+
+```sh
+sudo ilm-collect-support-info.sh              # /root/ilm-support-info-<host>-<timestamp>.tar.gz
+sudo ilm-collect-support-info.sh -o /home/ilm # somewhere the ilm user can fetch it from
+```
+
+One archive with what support asks for first: versions, the configuration in
+`/etc/ilm-ansible/vars` and what the playbook generated from it, the state of
+RKE2, helm releases and pods, the database, disk, network and time, and the
+logs - ansible, journal, kubelet, PostgreSQL and the pods, `--no-pod-logs`
+leaves the current pod logs out. It only reads; the archive is the one thing
+it writes.
+
+Passwords, secrets, tokens and keys are masked on the way into the archive,
+and every value masked in a configuration file is then scrubbed from
+everything else, logs included. `keycloak.yml`, `cbom.yml`,
+`docker-secret.yaml` and `ingress-tls.yaml` are only noted as present, private
+key files are never read. Everything else - host names, addresses, logs - is
+in there as it is.
+
+`usr/bin/ilm-collect-support-info.sh` uses nothing else from this package on
+purpose: the file alone can be copied to an appliance running an older
+`ilm-appliance-tools` - anything from 2.17.0 on - and run there with `bash`.
+It also understands the `czertainly` layout of 2.16.0 and older, and says in
+`00-summary.txt` which layout, or which mix of the two, it found.
+
 
 ## Building package
 
@@ -85,14 +139,19 @@ GitHub actions.
 
 ### Secrets
 
-`DEB_REPO_KEY` - private key of the user on `DEB_REPO_HOST`
+`DEB_REPO_PUBLISH_TOKEN` - bearer token for the publish endpoint at
+`https://<DEB_REPO_HOST>/publish` (the `deb-otilm` application on the lab10
+cluster, see `kustomized-helmchart/apps/deb-otilm`). The same value lives in
+the `deb-otilm-publish-token` Kubernetes secret there. The workflow POSTs the
+built `.deb` with `dist=<branch>`; the server maps `main`/`master` to the
+`stable` distribution and everything else to `develop`, then includes and
+signs the package with reprepro.
 
 ### Repository Variables
 
-`DEB_REPO_HOST` - hostname of host where repository is installed
-
-`DEB_REPO_USER` - username of user used for publishing Debian package on `DEB_REPO_HOST`
-
-`DEB_REPO_DIRECTORY` - directory where to put a new package (`/var/www/deb.czertainly.com/incoming`)
-
-`DEB_REPO_MANAGER` - script used for managing debian repositoy (`/var/www/deb.czertainly.com/manage-repository`)
+`DEB_REPO_HOST` - hostname of the repository publish endpoint. Required, no
+default (the publish step refuses to run without it): `deb.otilm.com` on the
+org repository; forks set their test instance
+(e.g. `semik-deb-otilm.lab.otilm.com`, see
+`kustomized-helmchart/apps/semik-deb-otilm`) together with that instance's
+`DEB_REPO_PUBLISH_TOKEN`.

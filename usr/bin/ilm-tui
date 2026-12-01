@@ -120,6 +120,61 @@ max_menu_rows() {
     fi
 }
 
+# What is logged in place of a secret: whether it is set and whether it
+# was changed, never the value - a log is no place for a password, and it
+# would travel on to support with ilm-collect-support-info.sh.
+secret_change() {
+    local was='empty' is='empty' verdict='unchanged'
+    [ "x$1" != "x" ] && was='set'
+    [ "x$2" != "x" ] && is='set'
+    [ "x$1" != "x$2" ] && verdict='changed'
+    echo "$was => $is ($verdict)"
+}
+
+# A proxy URL may carry user:password@, the password is all that is hidden.
+mask_url() {
+    echo "$1" | sed -E 's#(://[^/@:]*):[^/@]*@#\1:***@#'
+}
+
+# YAML for a value somebody typed: single quoted, where ' is the only
+# character that needs escaping. Written bare, YAML reads "abc #1" as abc,
+# 0x1F as a number and yes as true, and refuses a value that starts with
+# ! @ % * or holds ": " altogether. Ansible on top of that evaluates {{ and
+# {% as a template, which !unsafe prevents.
+yaml_scalar() {
+    local v=${1//\'/\'\'}
+
+    case "$1" in
+        *'{{'*|*'{%'*|*'{#'*) echo "!unsafe '$v'" ;;
+        *)                    echo "'$v'" ;;
+    esac
+}
+
+# The value of "key: value" in a settings file the way Ansible reads it:
+# quotes and !unsafe removed, and of a bare value only what precedes a
+# comment. Files written by older versions hold bare values.
+yaml_read() {
+    local sq="^'(([^']|'')*)'[[:space:]]*(#.*)?\$"
+    local dq='^"(([^"\\]|\\.)*)"[[:space:]]*(#.*)?$'
+    local v
+
+    v=`grep < "$1" "^ *$2: " | head -1 | sed "s/^ *$2: *//; s/^!unsafe  *//"`
+
+    if [[ $v =~ $sq ]]
+    then
+        v=${BASH_REMATCH[1]//\'\'/\'}
+    elif [[ $v =~ $dq ]]
+    then
+        v=${BASH_REMATCH[1]}
+        v=${v//\\\"/\"}
+        v=${v//\\\\/\\}
+    else
+        v=`printf '%s\n' "$v" | sed -E 's/(^|[[:space:]]+)#.*$//; s/[[:space:]]+$//'`
+    fi
+
+    printf '%s\n' "$v"
+}
+
 allParametersRequired() {
     dialog --backtitle "$backTitleCentered" --title 'Error[!]' --msgbox "All parameters are required." 10 50
 }
@@ -574,10 +629,10 @@ proxyHTTP() {
 
     lines=`cat $tmpF | sed "s/^ //gm" | sed "s/ $//gm" | grep -v '^$' | wc -l`
 
-    logger "$p: httpProxy  '$httpProxy' => '$_httpProxy'"
-    logger "$p: httpsProxy '$httpsProxy' => '$_httpsProxy'"
-    logger "$p: ftpProxy   '$ftpProxy' => '$_ftpProxy'"
-    logger "$p: ftpsProxy  '$ftpsProxy' => '$_ftpsProxy'"
+    logger "$p: httpProxy  '`mask_url "$httpProxy"`' => '`mask_url "$_httpProxy"`'"
+    logger "$p: httpsProxy '`mask_url "$httpsProxy"`' => '`mask_url "$_httpsProxy"`'"
+    logger "$p: ftpProxy   '`mask_url "$ftpProxy"`' => '`mask_url "$_ftpProxy"`'"
+    logger "$p: ftpsProxy  '`mask_url "$ftpsProxy"`' => '`mask_url "$_ftpsProxy"`'"
     logger "$p: noProxy    '$noProxy' => '$_noProxy'"
 
     newSettings=`mktemp /tmp/ilm-manager.proxy.XXXXXX`
@@ -696,79 +751,144 @@ ntp:" > $newSettings
     }
 }
 
+# What the database settings may not hold, as an error message. This is not
+# about YAML: every component is handed the password and builds something
+# different out of it - PgBouncer a userlist, the auth service a "Key=Value;"
+# connection string, the connectors written in Go a "key=value key=value"
+# one, Spring and Quarkus expand ${} - and none of them escapes it. A quote,
+# a backslash, a semicolon, a space or a $ therefore leaves some pod unable to
+# log in and the installation waiting out its helm timeout. The characters
+# accepted here were installed and found working with all components. User and
+# database name end up in pgbouncer.ini and in the JDBC URL the same way.
+databasePasswordChars='!#%&()*+,-./:<=>?@^_|~'
+databaseCheck() {
+    local LC_ALL=C
+    local username=$1
+    local password=$2
+    local database=$3
+    local ok='A-Za-z0-9!#%&()*+,./:<=>?@^_|~-'
+    local bad=${password//[$ok]/}
+
+    if [ "$bad" != '' ]
+    then
+        case "$bad" in
+            ' '*)           bad='a space' ;;
+            [[:print:]]*)   bad=${bad:0:1} ;;
+            *)              bad='accented letters or control characters' ;;
+        esac
+        echo "The password cannot contain $bad - only letters, digits and $databasePasswordChars"
+        return 1
+    fi
+
+    if ! [[ $username =~ ^[A-Za-z0-9_]+$ ]]
+    then
+        echo 'The username can only consist of letters, digits and underscores.'
+        return 1
+    fi
+
+    if ! [[ $database =~ ^[A-Za-z0-9_]+$ ]]
+    then
+        echo 'The database name can only consist of letters, digits and underscores.'
+        return 1
+    fi
+
+    return 0
+}
+
 database() {
     maxLen=120
     maxInputLen=$[$eCOLS-20]
     local p=$FUNCNAME
+    local emsg
     settings=$databaseSettings
 
-    username=`grep < $settings '^ *username: ' | sed "s/^ *username: *//"`
-    password=`grep < $settings '^ *password: ' | sed "s/^ *password: *//"`
-    database=`grep < $settings '^ *database: ' | sed "s/^ *database: *//"`
+    username=`yaml_read $settings username`
+    password=`yaml_read $settings password`
+    database=`yaml_read $settings database`
     repository=`grep < $settings '^ *repository: ' | sed "s/^ *repository: *//"`
     version=`grep < $settings '^ *version: ' | sed "s/^ *version: *//"`
+    # what the log compares with, the form below changes $password
+    local savedPassword=$password
 
-    dialog --backtitle "$backTitleCentered" --title " local PostgreSQL " \
-       --form "Parameters of PostgreSQL running on appliance" 13 $eCOLS 5 \
-       "username:"   1 1 "$username"   1 14 $maxInputLen $maxLen \
-       "password:"   2 1 "$password"   2 14 $maxInputLen $maxLen \
-       "database:"   3 1 "$database"   3 14 $maxInputLen $maxLen \
-       "repository:" 4 1 "$repository" 4 14 $maxInputLen $maxLen \
-       "version:"    5 1 "$version"    5 14 $maxInputLen $maxLen \
-       2>$tmpF
-    # get dialog's exit status
-    return_value=$?
+    # The form comes back with what was typed when a value is refused, hence
+    # the loop and the redirect, see emailConfig.
+    while true
+    do
+        dialog --backtitle "$backTitleCentered" --title " local PostgreSQL " \
+           --form "Parameters of PostgreSQL running on appliance" 13 $eCOLS 5 \
+           "username:"   1 1 "$username"   1 14 $maxInputLen $maxLen \
+           "password:"   2 1 "$password"   2 14 $maxInputLen $maxLen \
+           "database:"   3 1 "$database"   3 14 $maxInputLen $maxLen \
+           "repository:" 4 1 "$repository" 4 14 $maxInputLen $maxLen \
+           "version:"    5 1 "$version"    5 14 $maxInputLen $maxLen \
+           2>$tmpF
+        # get dialog's exit status
+        return_value=$?
 
-    if [ $return_value != $DIALOG_OK ]
-    then
-        logger "$p: dialog not OK => returing without any change"
-        return 1
-    fi
+        if [ $return_value != $DIALOG_OK ]
+        then
+            logger "$p: dialog not OK => returing without any change"
+            return 1
+        fi
 
-    cat $tmpF | sed "s/^ //gm" | sed "s/ $//gm" | {
-    read -r _username
-    read -r _password
-    read -r _database
-    read -r _repository
-    read -r _version
+        {
+        read -r _username
+        read -r _password
+        read -r _database
+        read -r _repository
+        read -r _version
+        } < <(sed "s/^ //gm" $tmpF | sed "s/ $//gm")
 
-    lines=`cat $tmpF | sed "s/^ //gm" | sed "s/ $//gm" | grep -v '^$' | wc -l`
+        lines=`cat $tmpF | sed "s/^ //gm" | sed "s/ $//gm" | grep -v '^$' | wc -l`
 
-    logger "$p: username   '$username'   => '$_username'"
-    logger "$p: password   '$password'   => '$_password'"
-    logger "$p: database   '$database'   => '$_database'"
-    logger "$p: repository '$repository' => '$_repository'"
-    logger "$p: version    '$version'    => '$_version'"
+        logger "$p: username   '$username'   => '$_username'"
+        logger "$p: password   `secret_change "$savedPassword" "$_password"`"
+        logger "$p: database   '$database'   => '$_database'"
+        logger "$p: repository '$repository' => '$_repository'"
+        logger "$p: version    '$version'    => '$_version'"
+
+        # what the form shows on the next round
+        username=$_username
+        password=$_password
+        database=$_database
+        repository=$_repository
+        version=$_version
+
+        # Permit version to be empty. This is usefull when using PostgreSQL from debian,
+        # which is the default. On Debian there is only one version of database available
+        # so explicit settings make no sense.
+        if ! ( [ $lines -eq 5 ] || ( [ $lines -eq 4 ] && [ "$_version" == '' ] ) )
+        then
+            logger "$p: some parameters are missing - refusing to continue"
+            allParametersRequired
+            continue
+        fi
+
+        emsg=$(databaseCheck "$_username" "$_password" "$_database") && break
+
+        logger "$p: refused: $emsg"
+        errorMessage "$emsg"
+    done
 
     newSettings=`mktemp /tmp/ilm-manager.database.XXXXXX`
 
-    # Permit version to be empty. This is usefull when using PostgreSQL from debian,
-    # which is the default. On Debian there is only one version of database available
-    # so explicit settings make no sense.
-    if [ $lines -eq 5 ] || ( [ $lines -eq 4 ] && [ $_version == ''] )
-    then
-        echo "---
+    echo "---
 postgres:" > $newSettings
-        [ "$_username"   != '' ] && echo "  username:   $_username"   >> $newSettings
-        [ "$_password"   != '' ] && echo "  password:   $_password"   >> $newSettings
-        [ "$_database"   != '' ] && echo "  database:   $_database"   >> $newSettings
-        [ "$_repository" != '' ] && echo "  repository: $_repository" >> $newSettings
-        [ "$_version"    != '' ] && echo "  version:    $_version"    >> $newSettings
+    [ "$_username"   != '' ] && echo "  username:   `yaml_scalar "$_username"`" >> $newSettings
+    [ "$_password"   != '' ] && echo "  password:   `yaml_scalar "$_password"`" >> $newSettings
+    [ "$_database"   != '' ] && echo "  database:   `yaml_scalar "$_database"`" >> $newSettings
+    [ "$_repository" != '' ] && echo "  repository: $_repository" >> $newSettings
+    [ "$_version"    != '' ] && echo "  version:    $_version"    >> $newSettings
 
-        if `diff $newSettings $settings >/dev/null 2>&1`
-        then
-            logger "$p: nothing changed"
-            rm $newSettings
-        else
-            cp $newSettings $settings
-            rm $newSettings
-            logger "$p: settings changed $settings rewritten"
-        fi
+    if `diff $newSettings $settings >/dev/null 2>&1`
+    then
+        logger "$p: nothing changed"
+        rm $newSettings
     else
-        logger "$p: some parameters are missing - refusing to continue"
-        allParametersRequired
+        cp $newSettings $settings
+        rm $newSettings
+        logger "$p: settings changed $settings rewritten"
     fi
-    }
 }
 
 # true|false to X
@@ -863,7 +983,7 @@ testSMTP() {
 # Whether vars/email.yml names a mail server at all. mail.example.com is what
 # the package ships, it does not resolve, and the playbook refuses it as well.
 mailServerConfigured() {
-    local host=`grep < $emailSettings '^ *smtp_host: ' | sed "s/^ *smtp_host: *//"`
+    local host=`yaml_read $emailSettings smtp_host`
 
     [ "$host" != '' ] && [ "$host" != 'mail.example.com' ]
 }
@@ -877,11 +997,11 @@ emailConfig() {
     local settings=$emailSettings
     local newSettings
 
-    smtp_host=`grep < $settings '^ *smtp_host: ' | sed "s/^ *smtp_host: *//"`
+    smtp_host=`yaml_read $settings smtp_host`
     smtp_port=`grep < $settings '^ *smtp_port: ' | sed "s/^ *smtp_port: *//"`
     smtp_tls=$(tf2x $(grep < $settings '^ *smtp_tls: ' | sed "s/^ *smtp_tls: *//"))
-    smtp_username=`grep < $settings '^ *smtp_username: ' | sed "s/^ *smtp_username: *//"`
-    smtp_password=`grep < $settings '^ *smtp_password: ' | sed "s/^ *smtp_password: *//"`
+    smtp_username=`yaml_read $settings smtp_username`
+    smtp_password=`yaml_read $settings smtp_password`
 
     # The form comes back with what was typed when the mail server refuses the
     # settings, so the fields have to survive being read - hence the redirect
@@ -948,11 +1068,11 @@ Keep them anyway? ILM will not install while they are refused." 15 $eCOLS
     newSettings=`mktemp /tmp/ilm-manager.email.XXXXXX`
 
     echo "---" > $newSettings
-    [ "$_smtp_host" != '' ]     && echo "smtp_host: $_smtp_host" >> $newSettings
+    [ "$_smtp_host" != '' ]     && echo "smtp_host: `yaml_scalar "$_smtp_host"`" >> $newSettings
     [ "$_smtp_port" != '' ]     && echo "smtp_port: $_smtp_port" >> $newSettings
     [ "$_smtp_tls" != '' ]      && echo "smtp_tls: $_smtp_tls" >> $newSettings
-    [ "$_smtp_username" != '' ] && echo "smtp_username: $_smtp_username" >> $newSettings
-    [ "$_smtp_password" != '' ] && echo "smtp_password: $_smtp_password" >> $newSettings
+    [ "$_smtp_username" != '' ] && echo "smtp_username: `yaml_scalar "$_smtp_username"`" >> $newSettings
+    [ "$_smtp_password" != '' ] && echo "smtp_password: `yaml_scalar "$_smtp_password"`" >> $newSettings
 
     if `diff $newSettings $settings >/dev/null 2>&1`
     then
@@ -989,6 +1109,7 @@ ilmConfig() {
     webhookNotificationProvider=$(tf2x $(grep < $settings '^ *webhookNotificationProvider: ' | sed "s/^ *webhookNotificationProvider: *//"))
     externalAuthorityProvider=$(tf2x $(grep < $settings '^ *externalAuthorityProvider: ' | sed "s/^ *externalAuthorityProvider: *//"))
     otpkiConnector=$(tf2x $(grep < $settings '^ *otpkiConnector: ' | sed "s/^ *otpkiConnector: *//"))
+    pkcs11CryptographyProvider=$(tf2x $(grep < $settings '^ *pkcs11CryptographyProvider: ' | sed "s/^ *pkcs11CryptographyProvider: *//"))
     timestampFormattingConnector=$(tf2x $(grep < $settings '^ *timestampFormattingConnector: ' | sed "s/^ *timestampFormattingConnector: *//"))
 
     # Which components are pulled from the private repository. Read out of the
@@ -1000,13 +1121,13 @@ ilmConfig() {
     logger "$p: components of the private repository: $privateComponents"
 
     # dialog --form require parameters height width formheight
-    #  * at this moment we need 19 parameters from user
+    #  * at this moment we need 20 parameters from user
     #  * height = 0 means the smallest possible window size
     #  * formheight is how many of them are visible at once, the form scrolls
     #    when there are more, so keep it within the terminal - the two lines
     #    of the prompt grow the window as well, hence -6
     #
-    formHeight=19
+    formHeight=20
     [ $formHeight -gt $[$eRows-6] ] && formHeight=$[$eRows-6]
 
     dialog --backtitle "$backTitleCentered" --title " ILM configuration " \
@@ -1024,12 +1145,13 @@ ilmConfig() {
        "Keystore Entity Provider$(privateMark keystoreEntityProvider):"              11 1 "$keystoreEntityProvider"        11 35 2            1 \
        "Network Discovery Provider$(privateMark networkDiscoveryProvider):"          12 1 "$networkDiscoveryProvider"      12 35 2            1 \
        "OTPKI Connector$(privateMark otpkiConnector):"                               13 1 "$otpkiConnector"                13 35 2            1 \
-       "py MS ADCS Connector$(privateMark pymsAdcsConnector):"                       14 1 "$pymsAdcsConnector"             14 35 2            1 \
-       "Software Cryptography Provider$(privateMark softwareCryptographyProvider):"  15 1 "$softwareCryptographyProvider"  15 35 2            1 \
-       "Timestamp Formatting Connector$(privateMark timestampFormattingConnector):"  16 1 "$timestampFormattingConnector"  16 35 2            1 \
-       "Utils Service$(privateMark utilsService):"                                   17 1 "$utilsService"                  17 35 2            1 \
-       "webhook Notification Provider$(privateMark webhookNotificationProvider):"    18 1 "$webhookNotificationProvider"   18 35 2            1 \
-       "X509 Compliance Provider$(privateMark x509ComplianceProvider):"              19 1 "$x509ComplianceProvider"        19 35 2            1 \
+       "PKCS#11 Cryptography Provider$(privateMark pkcs11CryptographyProvider):"     14 1 "$pkcs11CryptographyProvider"    14 35 2            1 \
+       "py MS ADCS Connector$(privateMark pymsAdcsConnector):"                       15 1 "$pymsAdcsConnector"             15 35 2            1 \
+       "Software Cryptography Provider$(privateMark softwareCryptographyProvider):"  16 1 "$softwareCryptographyProvider"  16 35 2            1 \
+       "Timestamp Formatting Connector$(privateMark timestampFormattingConnector):"  17 1 "$timestampFormattingConnector"  17 35 2            1 \
+       "Utils Service$(privateMark utilsService):"                                   18 1 "$utilsService"                  18 35 2            1 \
+       "webhook Notification Provider$(privateMark webhookNotificationProvider):"    19 1 "$webhookNotificationProvider"   19 35 2            1 \
+       "X509 Compliance Provider$(privateMark x509ComplianceProvider):"              20 1 "$x509ComplianceProvider"        20 35 2            1 \
        2>$tmpF
     # get dialog's exit status
     return_value=$?
@@ -1058,6 +1180,7 @@ ilmConfig() {
     read -r _keystoreEntityProvider
     read -r _networkDiscoveryProvider
     read -r _otpkiConnector
+    read -r _pkcs11CryptographyProvider
     read -r _pymsAdcsConnector
     read -r _softwareCryptographyProvider
     read -r _timestampFormattingConnector
@@ -1079,6 +1202,7 @@ ilmConfig() {
     logger "$p: keystoreEntityProvider       '$keystoreEntityProvider'       => '$_keystoreEntityProvider'"
     logger "$p: networkDiscoveryProvider     '$networkDiscoveryProvider'     => '$_networkDiscoveryProvider'"
     logger "$p: otpkiConnector               '$otpkiConnector'               => '$_otpkiConnector'"
+    logger "$p: pkcs11CryptographyProvider   '$pkcs11CryptographyProvider'   => '$_pkcs11CryptographyProvider'"
     logger "$p: pymsAdcsConnector            '$pymsAdcsConnector'            => '$_pymsAdcsConnector'"
     logger "$p: softwareCryptographyProvider '$softwareCryptographyProvider' => '$_softwareCryptographyProvider'"
     logger "$p: timestampFormattingConnector '$timestampFormattingConnector' => '$_timestampFormattingConnector'"
@@ -1100,6 +1224,7 @@ ilmConfig() {
     _keystoreEntityProvider=$(x2tf       "$_keystoreEntityProvider")
     _networkDiscoveryProvider=$(x2tf     "$_networkDiscoveryProvider")
     _otpkiConnector=$(x2tf               "$_otpkiConnector")
+    _pkcs11CryptographyProvider=$(x2tf   "$_pkcs11CryptographyProvider")
     _pymsAdcsConnector=$(x2tf            "$_pymsAdcsConnector")
     _softwareCryptographyProvider=$(x2tf "$_softwareCryptographyProvider")
     _timestampFormattingConnector=$(x2tf "$_timestampFormattingConnector")
@@ -1141,6 +1266,7 @@ ilm:
   keystoreEntityProvider: $_keystoreEntityProvider
   networkDiscoveryProvider: $_networkDiscoveryProvider
   otpkiConnector: $_otpkiConnector
+  pkcs11CryptographyProvider: $_pkcs11CryptographyProvider
   pymsAdcsConnector: $_pymsAdcsConnector
   softwareCryptographyProvider: $_softwareCryptographyProvider
   timestampFormattingConnector: $_timestampFormattingConnector
@@ -1450,11 +1576,11 @@ docker() {
     local p=$FUNCNAME
     settings=$dockerSettings
 
-    username=`grep < $settings '^ *username: ' | sed "s/^ *username: *//"`
-    password=`grep < $settings '^ *password: ' | sed "s/^ *password: *//"`
-    server=`grep < $settings '^ *server: ' | sed "s/^ *server: *//"`
-    secret=`grep < $settings '^ *secret: ' | sed "s/^ *secret: *//"`
-    email=`grep < $settings '^ *email: ' | sed "s/^ *email: *//"`
+    username=`yaml_read $settings username`
+    password=`yaml_read $settings password`
+    server=`yaml_read $settings server`
+    secret=`yaml_read $settings secret`
+    email=`yaml_read $settings email`
 
     dialog --backtitle "$backTitleCentered" --title " docker repository " \
        --form "Parameters of Docker image repository" 10 $eCOLS 4 \
@@ -1481,7 +1607,7 @@ docker() {
         lines=`cat $tmpF | sed "s/^ //gm" | sed "s/ $//gm" | grep -v '^$' | wc -l`
 
         logger "$p: username  '$username' => '$_username'"
-        logger "$p: password  '$password' => '$_password'"
+        logger "$p: password  `secret_change "$password" "$_password"`"
         logger "$p: server    '$server' => '$_server'"
         logger "$p: email     '$email' => '$_email'"
 
@@ -1489,11 +1615,11 @@ docker() {
 
         echo "---
 docker:" > $newSettings
-        [ "$_server"   != '' ] && echo "  server: $_server"     >> $newSettings
-        [ "$_email"    != '' ] && echo "  email: $_email"       >> $newSettings
-        [ "$secret"    != '' ] && echo "  secret: $secret"      >> $newSettings
-        [ "$_username" != '' ] && echo "  username: $_username" >> $newSettings
-        [ "$_password" != '' ] && echo "  password: $_password" >> $newSettings
+        [ "$_server"   != '' ] && echo "  server: `yaml_scalar "$_server"`"     >> $newSettings
+        [ "$_email"    != '' ] && echo "  email: `yaml_scalar "$_email"`"       >> $newSettings
+        [ "$secret"    != '' ] && echo "  secret: `yaml_scalar "$secret"`"      >> $newSettings
+        [ "$_username" != '' ] && echo "  username: `yaml_scalar "$_username"`" >> $newSettings
+        [ "$_password" != '' ] && echo "  password: `yaml_scalar "$_password"`" >> $newSettings
 
         if `diff $newSettings $settings >/dev/null 2>&1`
         then
@@ -1538,7 +1664,11 @@ execAnsible() {
         echo "Ansible failed with error code: $result".
         echo ""
         echo "Error is very likely described in output above. If you need
-    to contact support please provide content of file /var/log/ansible.log"
+    to contact support, enter system shell from Advanced options, run
+
+        sudo ilm-collect-support-info.sh -o /home/ilm
+
+    and provide the file it creates."
         echo ""
     fi
 
@@ -1627,7 +1757,7 @@ main() {
         emailConfig
         ;;
     'install')
-        dockerServer=`grep < $dockerSettings '^ *server: ' | sed "s/^ *server: *//"`
+        dockerServer=`yaml_read $dockerSettings server`
         if confirm "Have you set up access credentials to ${dockerServer} and possibly adjusted other options? Please confirm installation by selecting Yes button. Complete installation takes about 15 minutes."
         then
         logger "$p: install confirmed"

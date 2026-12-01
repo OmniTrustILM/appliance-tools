@@ -131,7 +131,11 @@
     # own and versioned on its own, so its version is decided here rather than
     # following ilm.version from vars/ilm.yml.
     # Releases: https://hub.omnitrustregistry.com/harbor/projects/ilm-helm
-    ilm_cbom_repository_version: "1.1.0"
+    ilm_cbom_repository_version: "1.2.0"
+    # The PKCS#11 cryptography provider is a release of its own as well, for
+    # the same reason its version is decided here.
+    # Releases: https://hub.omnitrustregistry.com/harbor/projects/ilm-helm
+    ilm_pkcs11_cryptography_provider_version: "1.0.0"
     # Which release of RKE2 (Kubernetes) the appliance installs. Pinned here
     # instead of left to the 'stable' channel, so that the installed version
     # is decided by this package and not by the day a machine is built.
