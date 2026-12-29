@@ -1149,7 +1149,7 @@ ilmConfig() {
        "py MS ADCS Connector$(privateMark pymsAdcsConnector):"                       15 1 "$pymsAdcsConnector"             15 35 2            1 \
        "Software Cryptography Provider$(privateMark softwareCryptographyProvider):"  16 1 "$softwareCryptographyProvider"  16 35 2            1 \
        "Timestamp Formatting Connector$(privateMark timestampFormattingConnector):"  17 1 "$timestampFormattingConnector"  17 35 2            1 \
-       "Utils Service$(privateMark utilsService):"                                   18 1 "$utilsService"                  18 35 2            1 \
+       "Utils Service, ILM up to 2.21$(privateMark utilsService):"                   18 1 "$utilsService"                  18 35 2            1 \
        "webhook Notification Provider$(privateMark webhookNotificationProvider):"    19 1 "$webhookNotificationProvider"   19 35 2            1 \
        "X509 Compliance Provider$(privateMark x509ComplianceProvider):"              20 1 "$x509ComplianceProvider"        20 35 2            1 \
        2>$tmpF
